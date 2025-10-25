@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".env" />
+    <File Path=".env.example" />
+    <File Path=".gitignore" />
+    <File Path="prm392-cf1e3-566ac94ecdf0.json" />
+  </Folder>
+  <Project Path="vinho-backend.API/vinho-backend.API.csproj" />
+  <Project Path="vinho-backend.Application/vinho-backend.Application.csproj" />
+  <Project Path="vinho-backend.Domain/vinho-backend.Domain.csproj" />
+  <Project Path="vinho-backend.Infrastructure/vinho-backend.Infrastructure.csproj" />
+  <Project Path="vinho-backend.Persistence/vinho-backend.Persistence.csproj" />
+</Solution>
