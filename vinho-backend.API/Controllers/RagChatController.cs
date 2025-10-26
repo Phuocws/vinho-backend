@@ -1,5 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using vinho_backend.Application.DTOs.Requests.AIs;
+using vinho_backend.Application.DTOs.Responses.Base;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 
 namespace vinho_backend.API.Controllers
@@ -17,31 +20,32 @@ namespace vinho_backend.API.Controllers
 			_logger = logger;
 		}
 
-		[HttpPost("chat")]
-		public async Task<ActionResult<string>> Chat([FromBody] RagQueryRequest request, CancellationToken cancellationToken)
+		private Guid GetCurrentUserId()
 		{
-			if (request == null || string.IsNullOrWhiteSpace(request.Question))
-				return BadRequest("Request must include a non-empty 'Question'.");
+			var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier);
+			return Guid.TryParse(userIdString, out var userId) ? userId : Guid.Empty;
+		}
 
-			// Optional: derive user id from auth context if you prefer not to pass it.
-			var userId = string.IsNullOrWhiteSpace(request.UserId) ? "anonymous" : request.UserId;
-
-			_logger.LogInformation("Received RAG chat request for user {UserId}", userId);
-
+		[HttpPost("chat")]
+		[Authorize]
+		public async Task<BaseResponse<string>> Chat([FromBody] RagQueryRequest request, CancellationToken cancellationToken)
+		{
 			try
 			{
-				var response = await _ragChatService.GenerateResponseAsync(userId, request.Question!, cancellationToken);
-				return Ok(response ?? string.Empty);
+				var userId = GetCurrentUserId();
+				request.UserId = userId;
+				var response = await _ragChatService.GenerateResponseAsync(request, cancellationToken);
+				return response;
 			}
 			catch (OperationCanceledException)
 			{
-				_logger.LogInformation("RAG chat request cancelled for user {UserId}", userId);
+				_logger.LogInformation("RAG chat request cancelled for user {UserId}", request.UserId);
 				throw;
 			}
 			catch (Exception ex)
 			{
-				_logger.LogError(ex, "Failed to generate RAG response for user {UserId}", userId);
-				return StatusCode(500, "Failed to generate response.");
+				_logger.LogError(ex, "Failed to generate RAG response for user {UserId}", request.UserId);
+				return BaseResponse<string>.Fail("Failed to generate response.");
 			}
 		}
 	}

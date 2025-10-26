@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using vinho_backend.Application.DTOs.Responses.Base;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 using vinho_backend.Infrastructure.Helpers;
 
@@ -43,18 +44,25 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 			_logger.LogInformation("EmbeddingService initialized for model '{Model}' in {Location}", _modelId, _location);
 		}
 
-		public async Task<List<float>?> GetEmbeddingAsync(string text, CancellationToken cancellationToken = default)
+		public async Task<BaseResponse<List<float>>> GetEmbeddingAsync(string text, CancellationToken cancellationToken = default)
 		{
-			var res = await GetEmbeddingsAsync(new[] { text }, cancellationToken);
-			return res?.FirstOrDefault() ?? null;
+			var batchRes = await GetEmbeddingsAsync(new[] { text }, cancellationToken);
+			if (!batchRes.IsSuccess)
+				return BaseResponse<List<float>>.Fail(batchRes.Message);
+
+			var list = batchRes.Payload;
+			if (list == null || list.Count == 0 || list[0] == null)
+				return BaseResponse<List<float>>.Fail("Embedding parsing failed for input.");
+
+			return BaseResponse<List<float>>.Success(list[0]!);
 		}
 
-		public async Task<List<List<float>?>?> GetEmbeddingsAsync(IEnumerable<string> texts, CancellationToken cancellationToken = default)
+		public async Task<BaseResponse<List<List<float>?>>> GetEmbeddingsAsync(IEnumerable<string> texts, CancellationToken cancellationToken = default)
 		{
 			var textList = texts?.Where(t => t != null).Select(t => t ?? string.Empty).ToList() ?? [];
-			if (textList.Count == 0) return [];
+			if (textList.Count == 0)
+				return BaseResponse<List<List<float>?>>.Fail("No texts provided for embedding.");
 
-			// Build request url
 			var url = $"https://{_location}-aiplatform.googleapis.com/v1/projects/{_projectId}/locations/{_location}/publishers/google/models/{_modelId}:predict";
 
 			int attempt = 0;
@@ -81,25 +89,23 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 
 					if (!resp.IsSuccessStatusCode)
 					{
-						// handle 429/503 specially to backoff and retry
 						_logger.LogWarning("Embedding batch request failed {StatusCode}: {Response}", resp.StatusCode, VertexAiHelpers.Truncate(respText, 2000));
 
 						if ((int)resp.StatusCode == 429 || (int)resp.StatusCode == 503)
 						{
-							// check Retry-After header
 							TimeSpan wait = TimeSpan.FromMilliseconds(backoff);
 							if (resp.Headers?.RetryAfter != null)
 							{
 								if (resp.Headers.RetryAfter.Delta.HasValue)
 									wait = resp.Headers.RetryAfter.Delta.Value;
-								else if (!string.IsNullOrEmpty(resp.Headers.RetryAfter.Date.ToString()))
+								else if (resp.Headers.RetryAfter.Date.HasValue)
 									wait = resp.Headers.RetryAfter.Date.Value - DateTimeOffset.UtcNow;
 							}
 
 							if (attempt >= _maxAttempts)
 							{
 								_logger.LogError("Embedding batch reached max attempts ({Max}). Giving up this batch.", _maxAttempts);
-								return null;
+								return BaseResponse<List<List<float>?>>.Fail("Embedding service reached max retry attempts.");
 							}
 
 							_logger.LogWarning("EmbeddingService transient error (status {Status}). Backing off for {Wait} and will retry (attempt {Attempt}/{Max}).", resp.StatusCode, wait, attempt, _maxAttempts);
@@ -108,23 +114,20 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 							continue;
 						}
 
-						// non-transient failure: return null
 						_logger.LogError("EmbeddingService non-retryable error: {Status}. Response: {Resp}", resp.StatusCode, VertexAiHelpers.Truncate(respText, 2000));
-						return null;
+						return BaseResponse<List<List<float>?>>.Fail("Embedding service returned non-success status.");
 					}
 
-					// success path
 					using var doc = JsonDocument.Parse(respText);
 					if (!doc.RootElement.TryGetProperty("predictions", out var preds) || preds.ValueKind != JsonValueKind.Array)
 					{
 						_logger.LogError("Embedding response missing 'predictions' or unexpected format. Raw: {Raw}", VertexAiHelpers.Truncate(respText, 2000));
-						return null;
+						return BaseResponse<List<List<float>?>>.Fail("Embedding response missing predictions or unexpected format.");
 					}
 
 					var results = new List<List<float>?>();
 					foreach (var pred in preds.EnumerateArray())
 					{
-						// attempt to extract numeric array
 						List<float>? vector = null;
 						foreach (var name in new[] { "embedding", "output", "embeddings", "values" })
 						{
@@ -135,10 +138,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 							}
 						}
 
-						if (vector == null)
-						{
-							vector = VertexAiHelpers.FindFirstNumericArray(pred);
-						}
+						vector ??= VertexAiHelpers.FindFirstNumericArray(pred);
 
 						if (vector == null || vector.Count == 0)
 						{
@@ -155,8 +155,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 						}
 					}
 
-					// If returned predictions count doesn't match input count, still return list aligned to predictions.
-					return results;
+					return BaseResponse<List<List<float>?>>.Success(results);
 				}
 				catch (OperationCanceledException)
 				{
@@ -168,7 +167,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 					if (attempt >= _maxAttempts)
 					{
 						_logger.LogError("EmbeddingService: reached max attempts ({Max}). Giving up.", _maxAttempts);
-						return null;
+						return BaseResponse<List<List<float>?>>.Fail("Embedding service failed after retries.");
 					}
 					await Task.Delay(backoff, cancellationToken);
 					backoff = Math.Min(backoff * 2, _maxBackoffMs);

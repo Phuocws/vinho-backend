@@ -1,7 +1,14 @@
-﻿namespace vinho_backend.Application.Interfaces.Services.ThirdPartyServices
+﻿using vinho_backend.Application.DTOs.Requests.AIs;
+using vinho_backend.Application.DTOs.Responses.Base;
+
+namespace vinho_backend.Application.Interfaces.Services.ThirdPartyServices
 {
 	public interface IRagChatService
 	{
-		public Task<string> GenerateResponseAsync(string userId, string userQuestion, CancellationToken cancellationToken);
+		/// <summary>
+		/// Generate a retrieval-augmented response for the user's question.
+		/// Returns BaseResponse.Success(Payload = responseText) on success or BaseResponse.Fail(...) on error.
+		/// </summary>
+		public Task<BaseResponse<string>> GenerateResponseAsync(RagQueryRequest request, CancellationToken cancellationToken);
 	}
 }

@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using vinho_backend.Application.DTOs.Requests.AIs;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 using vinho_backend.Persistence.DBContext;
 
@@ -27,13 +28,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 		private readonly int _delayIncreaseFactor;
 		private readonly int _delayCapMs;
 
-		public TransactionIndexingService(
-			ViNhoDBContext dbContext,
-			IEmbeddingService embeddingService,
-			IVectorSearchService vectorSearchService,
-			ILogger<TransactionIndexingService> logger,
-			IBackgroundJobClient backgroundJobClient,
-			IConfiguration configuration)
+		public TransactionIndexingService(ViNhoDBContext dbContext, IEmbeddingService embeddingService, IVectorSearchService vectorSearchService, ILogger<TransactionIndexingService> logger, IBackgroundJobClient backgroundJobClient, IConfiguration configuration)
 		{
 			_dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
 			_embeddingService = embeddingService ?? throw new ArgumentNullException(nameof(embeddingService));
@@ -54,7 +49,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 			_longPause = TimeSpan.FromSeconds(int.TryParse(_configuration["Jobs:Indexing:LongPauseSeconds"], out var lp) ? Math.Max(10, lp) : 60);
 
 			_logger.LogInformation("TransactionIndexingService configured: BatchSize={BatchSize}, EmbeddingBatchSize={EmbeddingBatch}, DelayMs={DelayMs}, JitterMs={Jitter}, MaxRetries={MaxRetries}, FailureThreshold={Threshold}",
-				_pageSize, _embeddingBatchSize, _delayBetweenRequestsMsInitial, _jitterMaxMs, _maxRetriesPerItem, _consecutiveFailureThreshold);
+			_pageSize, _embeddingBatchSize, _delayBetweenRequestsMsInitial, _jitterMaxMs, _maxRetriesPerItem, _consecutiveFailureThreshold);
 		}
 
 		/// <summary>
@@ -86,13 +81,13 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 				// Use description as the text to embed. Adjust if you want extra fields.
 				var textToEmbed = tx.Description ?? string.Empty;
 				var embedding = await _embeddingService.GetEmbeddingAsync(textToEmbed, cancellationToken);
-				if (embedding == null || embedding.Count == 0)
+				if (embedding.Payload == null || embedding.Payload.Count == 0)
 				{
 					_logger.LogWarning("IndexTransactionAsync: embedding null/empty for transaction {Id}", transactionId);
 					return;
 				}
 
-				await _vectorSearchService.UpsertDatapointAsync(transactionId.ToString(), embedding, cancellationToken);
+				await _vectorSearchService.UpsertDatapointAsync(tx.UserId, transactionId.ToString(), embedding.Payload, cancellationToken);
 				_logger.LogInformation("IndexTransactionAsync: indexed transaction {Id}", transactionId);
 			}
 			catch (Exception ex)
@@ -113,7 +108,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 				.AsNoTracking()
 				.Where(t => t.DeletedAt == null)
 				.OrderBy(t => t.CreatedAt)
-				.Select(t => new { t.Id, t.Description });
+				.Select(t => new { t.Id, t.Description, t.UserId });
 
 			int offset = 0;
 			int delayBetweenRequestsMs = _delayBetweenRequestsMsInitial;
@@ -150,7 +145,8 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 					List<List<float>?>? embeddings = null;
 					try
 					{
-						embeddings = await _embeddingService.GetEmbeddingsAsync(texts, cancellationToken);
+						var embeddingResponse = await _embeddingService.GetEmbeddingsAsync(texts, cancellationToken);
+						embeddings = embeddingResponse.Payload;
 					}
 					catch (OperationCanceledException)
 					{
@@ -182,7 +178,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 								continue;
 							}
 
-							datapoints.Add(new VectorDatapoint { Id = tx.Id.ToString(), Embedding = emb });
+							datapoints.Add(new VectorDatapoint { UserId = tx.UserId, Id = tx.Id.ToString(), Embedding = emb });
 						}
 
 						// Upsert datapoints in a single request (reduces number of upsert calls)

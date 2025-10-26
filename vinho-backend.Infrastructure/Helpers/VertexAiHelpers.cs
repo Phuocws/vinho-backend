@@ -5,7 +5,7 @@ namespace vinho_backend.Infrastructure.Helpers
 {
 	public static class VertexAiHelpers
 	{
-		public static string Truncate(string s, int max) => s?.Length > max ? s[..max] + "..." : s;
+		public static string? Truncate(string s, int max) => s?.Length > max ? s[..max] + "..." : s;
 
 		public static string? TryGetString(JsonElement el, string propName)
 		{

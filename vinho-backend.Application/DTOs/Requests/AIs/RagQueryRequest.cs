@@ -2,8 +2,7 @@
 {
 	public class RagQueryRequest
 	{
-		// Use string for flexibility; convert to Guid inside service if required.
-		public string? UserId { get; set; }
-		public string? Question { get; set; }
+		public Guid UserId { get; set; }
+		public string Question { get; set; } = string.Empty;
 	}
 }

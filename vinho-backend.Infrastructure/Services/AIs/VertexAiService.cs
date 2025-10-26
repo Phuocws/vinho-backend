@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Text;
 using vinho_backend.Application.DTOs.Requests.Reports;
+using vinho_backend.Application.DTOs.Responses.Base;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 
 namespace vinho_backend.Infrastructure.Services.AIs
@@ -28,33 +29,18 @@ namespace vinho_backend.Infrastructure.Services.AIs
 			var vertexAI = new VertexAI(projectId, location);
 			_model = vertexAI.CreateGenerativeModel(modelName);
 
-			if (int.TryParse(_configuration["VertexAI:MaxOutputTokens"], out var maxTokens))
-			{
-				_maxOutputTokens = maxTokens;
-			}
-			else
-			{
-				_maxOutputTokens = 2000;
-			}
-
-			if (float.TryParse(_configuration["VertexAI:Temperature"], out var temp))
-			{
-				_temperature = temp;
-			}
-			else
-			{
-				_temperature = 0.3f;
-			}
+			_maxOutputTokens = int.TryParse(_configuration["VertexAI:MaxOutputTokens"], out var maxTokens) ? maxTokens : 2000;
+			_temperature = float.TryParse(_configuration["VertexAI:Temperature"], out var temp) ? temp : 0.3f;
 		}
 
-		public async Task<string> GenerateChatResponseAsync(string prompt, CancellationToken cancellationToken = default)
+		public async Task<BaseResponse<string>> GenerateChatResponseAsync(string prompt, CancellationToken cancellationToken = default)
 		{
 			try
 			{
 				if (string.IsNullOrWhiteSpace(prompt))
 				{
 					_logger.LogWarning("GenerateChatResponseAsync called with empty prompt.");
-					return string.Empty;
+					return BaseResponse<string>.Fail("Prompt is empty.");
 				}
 
 				var aiRequest = new GenerateContentRequest
@@ -102,7 +88,7 @@ namespace vinho_backend.Infrastructure.Services.AIs
 				_logger.LogDebug("Received raw chat response from Vertex AI:\n---\n{Response}\n---", response);
 
 				var chatText = (response?.Text ?? string.Empty).Trim();
-				return chatText;
+				return BaseResponse<string>.Success(chatText);
 			}
 			catch (OperationCanceledException)
 			{
@@ -112,7 +98,7 @@ namespace vinho_backend.Infrastructure.Services.AIs
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Vertex AI chat generation failed");
-				return string.Empty;
+				return BaseResponse<string>.Fail("Vertex AI chat generation failed.");
 			}
 		}
 
@@ -121,7 +107,7 @@ namespace vinho_backend.Infrastructure.Services.AIs
 		/// The promptTemplate may include placeholders:
 		/// {UserId}, {Month}, {TotalIncome}, {TotalExpense}, {CategoriesSummary}, {ExpenseChangePercent}, {BudgetsSummary}
 		/// </summary>
-		public async Task<string> GenerateReportSuggestionAsync(CreateReportRequest request, string promptTemplate, CancellationToken cancellationToken = default)
+		public async Task<BaseResponse<string>> GenerateReportSuggestionAsync(CreateReportRequest request, string promptTemplate, CancellationToken cancellationToken = default)
 		{
 			try
 			{
@@ -261,12 +247,12 @@ namespace vinho_backend.Infrastructure.Services.AIs
 				_logger.LogDebug("Received raw response from Vertex AI:\n---\n{Response}\n---", response);
 				var suggestion = (response?.Text ?? string.Empty).Trim();
 
-				return suggestion;
+				return BaseResponse<string>.Success(suggestion);
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Vertex AI suggestion generation failed for user {UserId} month {Month}", request.UserId, request.Month);
-				return string.Empty;
+				return BaseResponse<string>.Fail("Vertex AI suggestion generation failed.");
 			}
 		}
 	}

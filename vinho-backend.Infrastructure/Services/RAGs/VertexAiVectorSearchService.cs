@@ -3,6 +3,9 @@ using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using vinho_backend.Application.DTOs.Requests.AIs;
+using vinho_backend.Application.DTOs.Responses.AIs;
+using vinho_backend.Application.DTOs.Responses.Base;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 using vinho_backend.Infrastructure.Helpers;
 
@@ -18,7 +21,7 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 		private readonly string _projectIdentifier; // numeric project number if provided (preferred for public endpoints)
 		private readonly string _location;
 		private readonly string _indexEndpointId;
-		private readonly string? _deployedIndexId;
+		private readonly string? _deployedIndexId; // change every time you redeploy the index
 		private readonly string? _indexId;
 		private readonly string? _publicEndpointDomainName;
 
@@ -29,18 +32,17 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 
 		public VertexAiVectorSearchService(IConfiguration configuration, ILogger<VertexAiVectorSearchService> logger, HttpClient? httpClient = null)
 		{
-			_configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-			_logger = logger ?? throw new ArgumentNullException(nameof(logger));
+			_configuration = configuration;
+			_logger = logger;
 			_httpClient = httpClient ?? new HttpClient();
 
 			_projectId = _configuration["VertexAI:ProjectId"] ?? throw new ArgumentNullException("VertexAI:ProjectId not configured");
-			// If a numeric project number is provided (common for public endpoint paths), prefer that.
 			_projectIdentifier = _configuration["VertexAI:ProjectNumber"] ?? _projectId;
 
 			_location = _configuration["VertexAI:Location"] ?? "us-central1";
 			_indexEndpointId = _configuration["VertexAI:IndexEndpointId"] ?? throw new ArgumentNullException("VertexAI:IndexEndpointId not configured");
-			_deployedIndexId = _configuration["VertexAI:DeployedIndexId"]; // optional
-			_indexId = _configuration["VertexAI:IndexId"]; // optional
+			_deployedIndexId = _configuration["VertexAI:DeployedIndexId"];
+			_indexId = _configuration["VertexAI:IndexId"];
 			_publicEndpointDomainName = _configuration["VertexAI:PublicEndpointDomainName"];
 
 			_maxAttempts = int.TryParse(_configuration["Jobs:Indexing:UpsertMaxAttempts"], out var ma) ? Math.Max(1, ma) : 3;
@@ -48,23 +50,9 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 			_maxBackoffMs = int.TryParse(_configuration["Jobs:Indexing:UpsertMaxBackoffMs"], out var mb) ? Math.Max(1000, mb) : 30000;
 		}
 
-		/// <summary>
-		/// Convenience search by text. Default implementation throws because embedding generation is model-specific.
-		/// Extend this method to call your embedding model then call <see cref="SearchByEmbeddingAsync"/>.
-		/// </summary>
-		public Task<IEnumerable<VectorSearchResult>> SearchAsync(string query, int topK = 5, CancellationToken cancellationToken = default)
+		public async Task<BaseResponse<IEnumerable<VectorSearchResult>>> SearchByEmbeddingAsync(Guid userId, IEnumerable<float> embedding, int topK = 20, CancellationToken cancellationToken = default)
 		{
-			// Keep simple and explicit: do not automatically generate embeddings here so the developer consciously
-			// wires preferred embedding model (and cost/latency).
-			throw new NotSupportedException("SearchAsync(query, ...) is not implemented. Generate an embedding and call SearchByEmbeddingAsync(embedding, topK) or extend this service to call your embedding model first.");
-		}
-
-		/// <summary>
-		/// Perform a vector search using Vertex AI IndexEndpoint FindNeighbors REST API.
-		/// </summary>
-		public async Task<IEnumerable<VectorSearchResult>> SearchByEmbeddingAsync(IEnumerable<float> embedding, int topK = 5, CancellationToken cancellationToken = default)
-		{
-			if (embedding == null) throw new ArgumentNullException(nameof(embedding));
+			if (embedding == null) return BaseResponse<IEnumerable<VectorSearchResult>>.Fail("Embedding must be provided.");
 
 			try
 			{
@@ -73,11 +61,9 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 				var accessToken = await VertexAiHelpers.GetAccessTokenAsync(cancellationToken);
 				_httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-				// If a public endpoint domain name is configured, use it. Otherwise fallback to the regional API endpoint.
 				string endpointUrl;
 				if (!string.IsNullOrWhiteSpace(_publicEndpointDomainName))
 				{
-					// When using the public endpoint host the path still expects the project identifier (numeric project number is preferred).
 					endpointUrl = $"https://{_publicEndpointDomainName}/v1/projects/{_projectIdentifier}/locations/{_location}/indexEndpoints/{_indexEndpointId}:findNeighbors";
 				}
 				else
@@ -85,7 +71,6 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 					endpointUrl = $"https://{_location}-aiplatform.googleapis.com/v1/projects/{_projectIdentifier}/locations/{_location}/indexEndpoints/{_indexEndpointId}:findNeighbors";
 				}
 
-				// Build body matching FindNeighbors REST shape: queries[].datapoint.featureVector
 				var body = new
 				{
 					deployedIndexId = _deployedIndexId,
@@ -95,12 +80,16 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 						{
 							datapoint = new
 							{
-								featureVector = embeddingArray
-							}
+								featureVector = embeddingArray,
+								restricts = new[]
+								{
+									new { @namespace = "user_id", allowList = new[] { userId.ToString() } }
+								}
+							},
+							neighborCount = topK
 						}
 					},
-					neighborCount = topK,
-					returnFullDatapoint = false
+					returnFullDatapoint = false,
 				};
 
 				var json = JsonSerializer.Serialize(body);
@@ -116,13 +105,12 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 				if (!resp.IsSuccessStatusCode)
 				{
 					_logger.LogError("Vertex AI FindNeighbors request failed {Status}\n{Response}", resp.StatusCode, VertexAiHelpers.Truncate(respText, 8000));
-					return Enumerable.Empty<VectorSearchResult>();
+					return BaseResponse<IEnumerable<VectorSearchResult>>.Fail("Vertex AI FindNeighbors returned non-success status.");
 				}
 
 				using var doc = JsonDocument.Parse(respText);
 				var root = doc.RootElement;
 
-				// Typical response: { "nearestNeighbors": [ { "neighbors": [ ... ] } ] }
 				if (root.TryGetProperty("nearestNeighbors", out var nearestNeighborsArray) && nearestNeighborsArray.GetArrayLength() > 0)
 				{
 					var firstQueryResult = nearestNeighborsArray[0];
@@ -131,20 +119,16 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 						var results = new List<VectorSearchResult>();
 						foreach (var item in neighborsArray.EnumerateArray())
 						{
-							// datapoint datatapointId may be nested under item.datapoint.datapointId
 							var id = string.Empty;
 							if (item.TryGetProperty("datapoint", out var dp))
 							{
 								id = VertexAiHelpers.TryGetString(dp, "datapointId") ?? string.Empty;
 							}
-							// The response commonly provides a distance field
 							var distance = VertexAiHelpers.TryGetDouble(item, "distance") ?? 0.0;
 
-							// Optionally extract other datapoint fields as metadata if available and requested in the findNeighbors call
 							var metadata = new Dictionary<string, object>();
 							if (item.TryGetProperty("datapoint", out var dp2) && dp2.ValueKind == JsonValueKind.Object)
 							{
-								// Example: datapoint may contain structValue or other fields. Try to convert broadly.
 								foreach (var prop in dp2.EnumerateObject())
 								{
 									metadata[prop.Name] = VertexAiHelpers.JsonElementToObject(prop.Value) ?? new object();
@@ -153,11 +137,10 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 
 							results.Add(new VectorSearchResult { Id = id, ScoreOrDistance = distance, Metadata = metadata });
 						}
-						return results;
+						return BaseResponse<IEnumerable<VectorSearchResult>>.Success(results);
 					}
 				}
 
-				// Fallback: try to detect neighbors array at top-level 'matches' or 'neighbors' if API variant differs.
 				if (root.TryGetProperty("matches", out var matches) && matches.ValueKind == JsonValueKind.Array)
 				{
 					var results = new List<VectorSearchResult>();
@@ -167,11 +150,11 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 						var score = VertexAiHelpers.TryGetDouble(item, "distance") ?? 0.0;
 						results.Add(new VectorSearchResult { Id = id, ScoreOrDistance = score, Metadata = new Dictionary<string, object>() });
 					}
-					return results;
+					return BaseResponse<IEnumerable<VectorSearchResult>>.Success(results);
 				}
 
 				_logger.LogWarning("Vertex AI FindNeighbors response didn't contain expected 'nearestNeighbors'/'matches' structure. Raw response: {Raw}", VertexAiHelpers.Truncate(respText, 2000));
-				return Enumerable.Empty<VectorSearchResult>();
+				return BaseResponse<IEnumerable<VectorSearchResult>>.Fail("Unexpected response format from Vertex AI FindNeighbors.");
 			}
 			catch (OperationCanceledException)
 			{
@@ -180,20 +163,20 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Vertex AI vector search failed");
-				return Enumerable.Empty<VectorSearchResult>();
+				return BaseResponse<IEnumerable<VectorSearchResult>>.Fail("Vertex AI vector search failed due to an internal error.");
 			}
 		}
 
-		public Task UpsertDatapointAsync(string id, IEnumerable<float> embedding, CancellationToken cancellationToken = default)
+		// Upsert methods keep original signatures (they can still throw or return normally).
+		public Task UpsertDatapointAsync(Guid userId, string id, IEnumerable<float> embedding, CancellationToken cancellationToken = default)
 		{
-			// Call batch variant with a single item to avoid duplicating logic
-			return UpsertDatapointsAsync(new[] { new VectorDatapoint { Id = id, Embedding = embedding } }, cancellationToken);
+			return UpsertDatapointsAsync(new[] { new VectorDatapoint { Id = id, UserId = userId, Embedding = embedding } }, cancellationToken);
 		}
 
 		public async Task UpsertDatapointsAsync(IEnumerable<VectorDatapoint> datapoints, CancellationToken cancellationToken = default)
 		{
 			var dpList = datapoints?.ToList() ?? new List<VectorDatapoint>();
-			if (!dpList.Any()) return;
+			if (dpList.Count == 0) return;
 
 			if (string.IsNullOrWhiteSpace(_indexId))
 				throw new InvalidOperationException("VertexAI:IndexId must be configured to call UpsertDatapointsAsync.");
@@ -213,14 +196,23 @@ namespace vinho_backend.Infrastructure.Services.RAGs
 					var accessToken = await VertexAiHelpers.GetAccessTokenAsync(cancellationToken);
 					_httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-					var body = new
+
+					var datapointsPayload = dpList.Select(d =>
 					{
-						datapoints = dpList.Select(d => new
+						var featureVector = d.Embedding?.ToArray() ?? Array.Empty<float>();
+						return new
 						{
 							datapointId = d.Id,
-							featureVector = d.Embedding.ToArray()
-						}).ToArray()
-					};
+							featureVector,
+							// C# 'namespace' keyword escaped with @ to produce JSON "namespace"
+							restricts = new[]
+							{
+									new { @namespace = "user_id", allowList = new[] { d.UserId.ToString() } }
+							}
+						} as object;
+					}).ToArray();
+
+					var body = new { datapoints = datapointsPayload };
 
 					var json = JsonSerializer.Serialize(body);
 					using var content = new StringContent(json, Encoding.UTF8, "application/json");

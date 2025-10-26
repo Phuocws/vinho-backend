@@ -95,7 +95,8 @@ namespace vinho_backend.Infrastructure.Services.Reports
 					attempt++;
 					try
 					{
-						suggestion = await _aiService.GenerateReportSuggestionAsync(createRequest, promptTemplate, cancellationToken);
+						var aiResponse = await _aiService.GenerateReportSuggestionAsync(createRequest, promptTemplate, cancellationToken);
+						suggestion = aiResponse?.Payload ?? string.Empty;
 						break;
 					}
 					catch (Exception ex) when (attempt < maxAttempts)
