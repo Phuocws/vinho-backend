@@ -22,7 +22,7 @@ namespace vinho_backend.API.Controllers
 		[HttpGet("{id:guid}")]
 		public async Task<BaseResponse<GetTransactionResponse>> GetByIdAsync([FromRoute] Guid id) => await _transactionService.GetTransactionByIdAsync(id);
 
-		[HttpPost("user/{id:guid}")]
+		[HttpPost]
 		public async Task<BaseResponse<string>> CreateAsync([FromBody] CreateTransactionRequest request) => await _transactionService.CreateTransactionAsync(request);
 
 		[HttpPut("{id:guid}")]

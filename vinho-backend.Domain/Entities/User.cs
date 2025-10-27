@@ -15,6 +15,7 @@ namespace vinho_backend.Domain.Entities
 		public virtual ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
 		public virtual ICollection<Budget> Budgets { get; set; } = new List<Budget>();
 		public virtual ICollection<Report> Reports { get; set; } = new List<Report>();
+		public virtual ICollection<Conversation> Conversations { get; set; } = new List<Conversation>();
 
 		// implementationsoft audit and soft delete
 		public DateTime? DeletedAt { get; set; }

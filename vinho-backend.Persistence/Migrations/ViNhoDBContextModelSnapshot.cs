@@ -339,6 +339,68 @@ namespace vinho_backend.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("vinho_backend.Domain.Entities.Conversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Conversations");
+                });
+
+            modelBuilder.Entity("vinho_backend.Domain.Entities.Message", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Sender")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.ToTable("Messages");
+                });
+
             modelBuilder.Entity("vinho_backend.Domain.Entities.Report", b =>
                 {
                     b.Property<Guid>("Id")
@@ -635,10 +697,10 @@ namespace vinho_backend.Persistence.Migrations
                             LockoutEnabled = false,
                             NormalizedEmail = "ADMIN@EXAMPLE.COM",
                             NormalizedUserName = "ADMIN",
-                            PasswordHash = "AQAAAAIAAYagAAAAEJ22rQAnspQRSqYOeXlY3ZtWDD6B110+RJkyRSgfudTFT8GR3VpjSyR0EtQGvpcY8A==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEH6SFA1gZqXbzM1EpAupiCNDnXoANbbJeEOnOuSZz9PHIbzmJibKzdbU07yyI09ykA==",
                             PhoneNumberConfirmed = false,
                             RefreshToken = "",
-                            RefreshTokenExpiryTime = new DateTime(2025, 11, 1, 15, 4, 17, 593, DateTimeKind.Utc).AddTicks(7934),
+                            RefreshTokenExpiryTime = new DateTime(2025, 11, 3, 14, 47, 26, 576, DateTimeKind.Utc).AddTicks(693),
                             SecurityStamp = "seed-4",
                             TwoFactorEnabled = false,
                             UpdatedAt = new DateTime(2025, 10, 10, 0, 0, 0, 0, DateTimeKind.Utc),
@@ -657,10 +719,10 @@ namespace vinho_backend.Persistence.Migrations
                             LockoutEnabled = false,
                             NormalizedEmail = "USER@EXAMPLE.COM",
                             NormalizedUserName = "USER",
-                            PasswordHash = "AQAAAAIAAYagAAAAEHHH0eSLv/sUgJRdZu75KlC4blT2ioMyx1WMaVXxv5g3l33Rm9qVJWrcN3pCAUCDOw==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEFSF9M0ZltqvHpwv41dVU4lLi273WYYsePM41D5sDFVWpK03m/4886gk317rlN9eEg==",
                             PhoneNumberConfirmed = false,
                             RefreshToken = "",
-                            RefreshTokenExpiryTime = new DateTime(2025, 11, 1, 15, 4, 17, 641, DateTimeKind.Utc).AddTicks(8612),
+                            RefreshTokenExpiryTime = new DateTime(2025, 11, 3, 14, 47, 26, 624, DateTimeKind.Utc).AddTicks(2157),
                             SecurityStamp = "seed-6",
                             TwoFactorEnabled = false,
                             UpdatedAt = new DateTime(2025, 10, 10, 0, 0, 0, 0, DateTimeKind.Utc),
@@ -679,10 +741,10 @@ namespace vinho_backend.Persistence.Migrations
                             LockoutEnabled = false,
                             NormalizedEmail = "ANOTHERUSER@EXAMPLE.COM",
                             NormalizedUserName = "ANOTHERUSER",
-                            PasswordHash = "AQAAAAIAAYagAAAAED1L5GZZHnjObcvdk5YlIOHUV6yglEYwiuLeQ4TOezenIHCcZqS3YBJS/HpgvR/2sA==",
+                            PasswordHash = "AQAAAAIAAYagAAAAEL16nPxULBgSCbPsUabTD6quUz0PEHRhpBKKExBDhb4nnM5D6juolZ2KOsaVkt9eRg==",
                             PhoneNumberConfirmed = false,
                             RefreshToken = "",
-                            RefreshTokenExpiryTime = new DateTime(2025, 11, 1, 15, 4, 17, 689, DateTimeKind.Utc).AddTicks(5241),
+                            RefreshTokenExpiryTime = new DateTime(2025, 11, 3, 14, 47, 26, 671, DateTimeKind.Utc).AddTicks(9163),
                             SecurityStamp = "seed-8",
                             TwoFactorEnabled = false,
                             UpdatedAt = new DateTime(2025, 10, 10, 0, 0, 0, 0, DateTimeKind.Utc),
@@ -770,6 +832,28 @@ namespace vinho_backend.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("vinho_backend.Domain.Entities.Conversation", b =>
+                {
+                    b.HasOne("vinho_backend.Domain.Entities.User", "User")
+                        .WithMany("Conversations")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("vinho_backend.Domain.Entities.Message", b =>
+                {
+                    b.HasOne("vinho_backend.Domain.Entities.Conversation", "Conversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Conversation");
+                });
+
             modelBuilder.Entity("vinho_backend.Domain.Entities.Report", b =>
                 {
                     b.HasOne("vinho_backend.Domain.Entities.User", "User")
@@ -807,11 +891,18 @@ namespace vinho_backend.Persistence.Migrations
                     b.Navigation("Transactions");
                 });
 
+            modelBuilder.Entity("vinho_backend.Domain.Entities.Conversation", b =>
+                {
+                    b.Navigation("Messages");
+                });
+
             modelBuilder.Entity("vinho_backend.Domain.Entities.User", b =>
                 {
                     b.Navigation("Budgets");
 
                     b.Navigation("Categories");
+
+                    b.Navigation("Conversations");
 
                     b.Navigation("Reports");
 

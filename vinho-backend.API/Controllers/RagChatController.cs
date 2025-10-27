@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using vinho_backend.Application.DTOs.Requests.AIs;
+using vinho_backend.Application.DTOs.Responses.AIs;
 using vinho_backend.Application.DTOs.Responses.Base;
 using vinho_backend.Application.Interfaces.Services.ThirdPartyServices;
 
@@ -28,7 +29,7 @@ namespace vinho_backend.API.Controllers
 
 		[HttpPost("chat")]
 		[Authorize]
-		public async Task<BaseResponse<string>> Chat([FromBody] RagQueryRequest request, CancellationToken cancellationToken)
+		public async Task<BaseResponse<RagQueryRespone>> Chat([FromBody] RagQueryRequest request, CancellationToken cancellationToken)
 		{
 			try
 			{
@@ -45,7 +46,7 @@ namespace vinho_backend.API.Controllers
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Failed to generate RAG response for user {UserId}", request.UserId);
-				return BaseResponse<string>.Fail("Failed to generate response.");
+				return BaseResponse<RagQueryRespone>.Fail("Failed to generate response.");
 			}
 		}
 	}

@@ -17,6 +17,8 @@ namespace vinho_backend.Persistence.DBContext
 		public DbSet<Transaction> Transactions { get; set; } = null!;
 		public DbSet<Budget> Budgets { get; set; } = null!;
 		public DbSet<Report> Reports { get; set; } = null!;
+		public DbSet<Conversation> Conversations { get; set; } = null!;
+		public DbSet<Message> Messages { get; set; } = null!;
 
 		protected override void OnModelCreating(ModelBuilder modelBuilder)
 		{
@@ -62,6 +64,30 @@ namespace vinho_backend.Persistence.DBContext
 				.HasMany(u => u.Reports)
 				.WithOne(r => r.User)
 				.HasForeignKey(r => r.UserId)
+				.OnDelete(DeleteBehavior.Cascade);
+
+			// conversation relations (user -> conversations)
+			modelBuilder.Entity<User>()
+				.HasMany(u => u.Conversations)
+				.WithOne(c => c.User)
+				.HasForeignKey(c => c.UserId)
+				.OnDelete(DeleteBehavior.Cascade);
+			modelBuilder.Entity<Conversation>()
+				.HasOne(c => c.User)
+				.WithMany(u => u.Conversations)
+				.HasForeignKey(c => c.UserId)
+				.OnDelete(DeleteBehavior.Cascade);
+
+			// conversation -> messages
+			modelBuilder.Entity<Conversation>()
+				.HasMany(c => c.Messages)
+				.WithOne(m => m.Conversation)
+				.HasForeignKey(m => m.ConversationId)
+				.OnDelete(DeleteBehavior.Cascade);
+			modelBuilder.Entity<Message>()
+				.HasOne(m => m.Conversation)
+				.WithMany(c => c.Messages)
+				.HasForeignKey(m => m.ConversationId)
 				.OnDelete(DeleteBehavior.Cascade);
 
 			// category relations
@@ -138,6 +164,9 @@ namespace vinho_backend.Persistence.DBContext
 			// Enumeration as string
 			modelBuilder.Entity<Category>()
 				.Property(e => e.Type)
+				.HasConversion<string>();
+			modelBuilder.Entity<Message>()
+				.Property(e => e.Sender)
 				.HasConversion<string>();
 
 			// -----------------------
